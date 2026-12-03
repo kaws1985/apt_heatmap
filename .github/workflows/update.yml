@@ -27,9 +27,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - name: 국토부 실거래 수집
-        if: github.event_name != 'push'
         env:
           MOLIT_KEY: ${{ secrets.MOLIT_KEY }}
         run: node scripts/fetch.mjs
