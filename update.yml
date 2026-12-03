@@ -1,0 +1,54 @@
+name: 실거래 히트맵 자동 업데이트
+
+on:
+  schedule:
+    - cron: '23 21 * * *'   # 매일 한국시간 오전 6시 23분
+  workflow_dispatch:         # Actions 탭에서 수동 실행 버튼
+  push:
+    branches: [main]
+    paths: ['site/**', 'scripts/**', 'config/**']
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: heatmap
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 국토부 실거래 수집
+        if: github.event_name != 'push'
+        env:
+          MOLIT_KEY: ${{ secrets.MOLIT_KEY }}
+        run: node scripts/fetch.mjs
+
+      - name: 히트맵 데이터 가공
+        run: node scripts/build.mjs
+
+      - name: 데이터 저장(커밋)
+        run: |
+          git config user.name "heatmap-bot"
+          git config user.email "heatmap-bot@users.noreply.github.com"
+          git add data site/data
+          git diff --cached --quiet || (git commit -m "data: $(TZ=Asia/Seoul date +%F)" && git push)
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

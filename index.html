@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>아파트 실거래 히트맵</title>
+<meta name="description" content="국토부 실거래가 기준 서울·경기 동부 아파트 시장 히트맵. 매일 자동 업데이트.">
+<meta property="og:title" content="아파트 실거래 히트맵">
+<meta property="og:description" content="주식 히트맵처럼 한눈에 보는 아파트 시장 — 국토부 실거래가 기준, 매일 업데이트">
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #262a33;
+    --text: #e8eaee; --muted: #9aa1ad; --faint: #6b7280;
+    --none: #20232a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  header { padding: 14px 16px 8px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+  h1 { font-size: 18px; margin: 0; letter-spacing: -0.3px; }
+  .meta { color: var(--muted); font-size: 12px; }
+  .badge { background: #3b2a12; color: #f3b65b; font-size: 11px; padding: 2px 7px; border-radius: 4px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 16px 10px; align-items: center; }
+  .seg { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; padding: 7px 11px; cursor: pointer; }
+  .seg button.on { background: #2a2f3a; color: var(--text); font-weight: 600; }
+  .crumb { padding: 0 16px 8px; font-size: 13px; color: var(--muted); min-height: 22px; }
+  .crumb a { color: var(--text); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+  #chart { position: relative; margin: 0 8px; }
+  svg { display: block; }
+  .tile { cursor: pointer; }
+  .tile rect { stroke: var(--bg); stroke-width: 1; }
+  .tile:hover rect { stroke: #fff; stroke-width: 1.5; }
+  .grp-title { fill: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer; }
+  .grp-title:hover { fill: var(--text); }
+  .lbl { fill: #fff; pointer-events: none; text-anchor: middle; font-weight: 600; }
+  .lbl .pct { font-weight: 500; opacity: .92; }
+  .legend { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); padding: 10px 16px; flex-wrap: wrap; }
+  .legend .sw { display: flex; }
+  .legend .sw span { width: 26px; height: 12px; display: block; }
+  .legend .sw span + span { margin-left: 2px; }
+  #tip { position: fixed; pointer-events: none; background: #1d212a; border: 1px solid #343a46; border-radius: 8px;
+    padding: 10px 12px; font-size: 12px; line-height: 1.55; min-width: 190px; display: none; z-index: 10;
+    box-shadow: 0 6px 24px rgba(0,0,0,.45); }
+  #tip b { font-size: 13px; }
+  #tip .k { color: var(--muted); }
+  #tip .row { display: flex; justify-content: space-between; gap: 14px; }
+  footer { color: var(--faint); font-size: 11px; line-height: 1.6; padding: 6px 16px 28px; }
+  footer a { color: var(--muted); }
+  details { padding: 0 16px 10px; font-size: 12px; color: var(--muted); }
+  details table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+  details td, details th { border-bottom: 1px solid var(--line); padding: 5px 6px; text-align: right; }
+  details td:first-child, details th:first-child { text-align: left; }
+</style>
+</head>
+<body>
+<header>
+  <h1>아파트 실거래 히트맵</h1>
+  <span class="meta" id="asof">불러오는 중…</span>
+  <span class="badge" id="sample" hidden>샘플 데이터</span>
+</header>
+
+<div class="bar">
+  <div class="seg" id="f-group"></div>
+  <div class="seg" id="f-period">
+    <button data-v="ch3" class="on">3개월 전 대비</button>
+    <button data-v="ch1">1년 전 대비</button>
+  </div>
+  <div class="seg" id="f-size">
+    <button data-v="v" class="on">거래대금</button>
+    <button data-v="c">거래건수</button>
+  </div>
+  <div class="seg" id="f-color">
+    <button data-v="kr" class="on">상승=빨강</button>
+    <button data-v="gl">상승=초록</button>
+  </div>
+</div>
+<div class="crumb" id="crumb"></div>
+<div id="chart"></div>
+<div class="legend" id="legend"></div>
+
+<details id="table-wrap">
+  <summary>지역별 표로 보기</summary>
+  <table id="tbl"></table>
+</details>
+
+<footer>
+  국토교통부 아파트 매매 실거래가 공개자료 기준(계약일). 해제된 거래는 제외, 직거래는 가격 비교에서 제외.<br>
+  등락률 = 같은 단지·같은 전용면적끼리 평당가 중앙값 비교(최근 90일 vs 비교기간 90일), 최근 거래건수로 가중평균. 회색 = 비교할 거래 없음.<br>
+  박스 크기 = 최근 12개월 거래대금 또는 거래건수. 신고 기한(계약 후 30일) 때문에 최근 한 달은 잠정치입니다.<br>
+  <span id="brand">운영: 내 사이트 이름</span>
+</footer>
+
+<div id="tip"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script>
+// ===== 여기만 바꾸면 됩니다 =====
+const BRAND = '운영: 내 사이트 이름';   // 하단에 표시할 사이트/사무소 이름
+// =================================
+document.getElementById('brand').textContent = BRAND;
+
+const state = { group: '전체', period: 'ch3', size: 'v', color: 'kr', sgg: null };
+let DATA = null;
+
+const PAL = {
+  kr: { up: ['#5a2328', '#9a2f37', '#e04450'], down: ['#1f3556', '#2c5aa0', '#3d7fe0'] },
+  gl: { up: ['#1d4a32', '#257a4b', '#2fb36a'], down: ['#5a2328', '#9a2f37', '#e04450'] },
+};
+function colorOf(pct) {
+  if (pct == null) return 'var(--none)';
+  const p = PAL[state.color];
+  const a = Math.min(Math.abs(pct), 10);
+  if (a < 0.3) return '#3a3f4a';
+  const ramp = pct > 0 ? p.up : p.down;
+  return d3.interpolateRgbBasis(['#3a3f4a', ...ramp])(a / 10);
+}
+
+const fmtEok = (man) => {
+  if (man >= 10000) { const e = man / 10000; return (e >= 100 ? Math.round(e) : Math.round(e * 10) / 10) + '억'; }
+  return Math.round(man).toLocaleString() + '만';
+};
+const fmtPct = (p) => p == null ? '–' : (p > 0 ? '+' : '') + p.toFixed(1) + '%';
+
+function bindSeg(id, key) {
+  const el = document.getElementById(id);
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    el.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    state[key] = b.dataset.v;
+    if (key === 'group') state.sgg = null;
+    render();
+  });
+}
+
+fetch('data/heatmap.json?' + Date.now()).then((r) => r.json()).then((d) => {
+  DATA = d;
+  document.getElementById('asof').textContent = `기준 ${d.asOf} (계약일) · 업데이트 ${d.generatedAt}`;
+  document.getElementById('sample').hidden = !d.sample;
+  const groups = ['전체', ...new Set(d.regions.map((r) => r.group))];
+  document.getElementById('f-group').innerHTML = groups
+    .map((g, i) => `<button data-v="${g}" class="${i === 0 ? 'on' : ''}">${g}</button>`).join('');
+  ['f-group:group', 'f-period:period', 'f-size:size', 'f-color:color'].forEach((s) => bindSeg(...s.split(':')));
+  render();
+  let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(render, 150); });
+});
+
+function weighted(list) {
+  let w = 0, a = 0;
+  for (const c of list) { const p = c[state.period]; if (p == null) continue; a += p * c.v; w += c.v; }
+  return w ? a / w : null;
+}
+
+function buildTree() {
+  const regionMap = Object.fromEntries(DATA.regions.map((r) => [r.code, r]));
+  let list = DATA.complexes.filter((c) => state.group === '전체' || regionMap[c.sgg]?.group === state.group);
+  if (state.sgg) {
+    list = list.filter((c) => c.sgg === state.sgg);
+    const byUmd = d3.group(list, (c) => c.umd);
+    return { name: regionMap[state.sgg].name, children: [...byUmd].map(([u, cs]) => ({ name: u, key: u, all: cs, children: cs })) };
+  }
+  const bySgg = d3.group(list, (c) => c.sgg);
+  return { name: state.group, children: [...bySgg].map(([s, cs]) => ({ name: regionMap[s].name, key: s, all: cs, children: cs })) };
+}
+
+function render() {
+  if (!DATA) return;
+  const wrap = document.getElementById('chart');
+  const W = wrap.clientWidth;
+  const H = Math.round(W < 700 ? Math.max(560, W * 1.45) : Math.max(520, W * 0.56));
+  const root = d3.hierarchy(buildTree())
+    .sum((d) => (d.children ? 0 : Math.max(d[state.size], 0.0001)))
+    .sort((a, b) => b.value - a.value);
+  d3.treemap().size([W, H]).paddingOuter((d) => (d.depth === 1 ? 1 : 0)).paddingTop((d) => (d.depth === 1 ? 17 : 0)).paddingInner(1).round(true)(root);
+
+  wrap.innerHTML = '';
+  const svg = d3.select(wrap).append('svg').attr('width', W).attr('height', H);
+
+  // 그룹(구/동) 배경과 제목
+  const groups = svg.selectAll('g.grp').data(root.children || []).join('g');
+  groups.append('rect').attr('x', (d) => d.x0).attr('y', (d) => d.y0)
+    .attr('width', (d) => d.x1 - d.x0).attr('height', (d) => d.y1 - d.y0).attr('fill', '#1a1d24');
+  groups.append('text').attr('class', 'grp-title').attr('x', (d) => d.x0 + 4).attr('y', (d) => d.y0 + 12)
+    .text((d) => {
+      const w = d.x1 - d.x0, avg = weighted(d.data.all);
+      const s = `${d.data.name} ${fmtPct(avg)}`;
+      return w > d.data.name.length * 12 + 48 ? s : w > d.data.name.length * 12 + 6 ? d.data.name : '';
+    })
+    .on('click', (e, d) => { if (!state.sgg) { state.sgg = d.data.key; render(); } });
+
+  // 단지 타일
+  const leaves = root.leaves();
+  const tiles = svg.selectAll('g.tile').data(leaves).join('g').attr('class', 'tile')
+    .attr('transform', (d) => `translate(${d.x0},${d.y0})`);
+  tiles.append('rect').attr('width', (d) => Math.max(0, d.x1 - d.x0)).attr('height', (d) => Math.max(0, d.y1 - d.y0))
+    .attr('fill', (d) => colorOf(d.data[state.period]));
+  tiles.each(function (d) {
+    const w = d.x1 - d.x0, h = d.y1 - d.y0;
+    if (w < 34 || h < 22) return;
+    const fs = Math.max(9, Math.min(22, Math.sqrt(w * h) / 7));
+    const name = d.data.n.length * fs * 0.95 > w - 6 ? d.data.n.slice(0, Math.max(2, Math.floor((w - 6) / (fs * 0.95)))) + '…' : d.data.n;
+    const t = d3.select(this).append('text').attr('class', 'lbl').attr('x', w / 2).attr('y', h / 2 - (h > fs * 2.6 ? fs * 0.25 : -fs * 0.35))
+      .style('font-size', fs + 'px');
+    t.append('tspan').text(name);
+    if (h > fs * 2.6) t.append('tspan').attr('class', 'pct').attr('x', w / 2).attr('dy', fs * 1.15).text(fmtPct(d.data[state.period]));
+  });
+
+  // 툴팁 (마우스 오버 / 모바일 탭)
+  const tip = document.getElementById('tip');
+  const show = (e, d) => {
+    const c = d.data, rg = DATA.regions.find((r) => r.code === c.sgg);
+    tip.innerHTML = `<b>${c.n}</b><div class="k">${rg.name} ${c.umd}${c.by ? ' · ' + c.by + '년' : ''}</div>
+      <div class="row"><span class="k">3개월 전 대비</span><span>${fmtPct(c.ch3)}</span></div>
+      <div class="row"><span class="k">1년 전 대비</span><span>${fmtPct(c.ch1)}</span></div>
+      <div class="row"><span class="k">최근 거래</span><span>${fmtEok(c.lp)} · ${c.la}㎡</span></div>
+      <div class="row"><span class="k">계약일</span><span>${c.ld}</span></div>
+      <div class="row"><span class="k">최근 90일 거래</span><span>${c.r}건</span></div>
+      <div class="row"><span class="k">12개월 거래대금</span><span>${fmtEok(c.v)} (${c.c}건)</span></div>`;
+    tip.style.display = 'block';
+    const x = e.clientX ?? e.touches?.[0]?.clientX, y = e.clientY ?? e.touches?.[0]?.clientY;
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    tip.style.left = Math.min(x + 12, innerWidth - tw - 8) + 'px';
+    tip.style.top = (y + 14 + th > innerHeight ? y - th - 10 : y + 14) + 'px';
+  };
+  tiles.on('mousemove', show).on('mouseleave', () => (tip.style.display = 'none'))
+    .on('click', (e, d) => {
+      if (!state.sgg) { state.sgg = d.data.sgg; tip.style.display = 'none'; render(); }
+      else show(e, d);
+    });
+  document.onclick = (e) => { if (!e.target.closest('.tile')) tip.style.display = 'none'; };
+
+  // 경로 표시
+  const crumb = document.getElementById('crumb');
+  if (state.sgg) {
+    const nm = DATA.regions.find((r) => r.code === state.sgg).name;
+    crumb.innerHTML = `<a id="back">${state.group}</a> › ${nm} <span style="color:var(--faint)">(단지를 누르면 상세)</span>`;
+    document.getElementById('back').onclick = () => { state.sgg = null; render(); };
+  } else crumb.innerHTML = `<span style="color:var(--faint)">지역 제목이나 단지를 누르면 확대됩니다</span>`;
+
+  // 범례
+  const steps = [-10, -6, -3, 0, 3, 6, 10];
+  document.getElementById('legend').innerHTML =
+    `<span>${fmtPct(-10).replace('.0', '')} 이하</span><span class="sw">${steps.map((s) => `<span style="background:${colorOf(s)}"></span>`).join('')}</span>
+     <span>+10% 이상</span><span class="sw"><span style="background:var(--none)"></span></span><span>비교 거래 없음</span>`;
+
+  // 표
+  const rows = (root.children || []).map((g) => ({ n: g.data.name, p: weighted(g.data.all), v: d3.sum(g.data.all, (c) => c.v), c: d3.sum(g.data.all, (c) => c.c), k: g.data.all.length }))
+    .sort((a, b) => (b.p ?? -99) - (a.p ?? -99));
+  document.getElementById('tbl').innerHTML = `<tr><th>${state.sgg ? '동' : '지역'}</th><th>등락률</th><th>12개월 거래대금</th><th>거래건수</th><th>단지</th></tr>` +
+    rows.map((r) => `<tr><td>${r.n}</td><td>${fmtPct(r.p)}</td><td>${fmtEok(r.v)}</td><td>${r.c.toLocaleString()}</td><td>${r.k}</td></tr>`).join('');
+}
+</script>
+</body>
+</html>
