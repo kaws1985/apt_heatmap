@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import { loadConfig, recentMonths, rawPath, writeJSON } from './lib.mjs';
 
 const ENDPOINT = 'https://apis.data.go.kr/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade';
-const KEY = process.env.MOLIT_KEY;
+const KEY = (process.env.MOLIT_KEY || '').trim();
+// Encoding 키(%2B 등 포함)를 넣었으면 그대로, Decoding 키면 인코딩해서 사용
+const KEY_PARAM = /%[0-9A-Fa-f]{2}/.test(KEY) ? KEY : encodeURIComponent(KEY);
 if (!KEY) {
   console.error('MOLIT_KEY 환경변수가 없습니다. GitHub 저장소 Settings → Secrets 에 등록하세요.');
   process.exit(1);
@@ -48,7 +50,7 @@ function normalize(o, code) {
 }
 
 async function fetchPage(code, ym, page) {
-  const url = `${ENDPOINT}?serviceKey=${encodeURIComponent(KEY)}&LAWD_CD=${code}&DEAL_YMD=${ym}&pageNo=${page}&numOfRows=1000`;
+  const url = `${ENDPOINT}?serviceKey=${KEY_PARAM}&LAWD_CD=${code}&DEAL_YMD=${ym}&pageNo=${page}&numOfRows=1000`;
   let lastErr;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
