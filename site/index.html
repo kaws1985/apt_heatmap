@@ -93,6 +93,25 @@
   .tag { font-size: 10px; padding: 1px 5px; border-radius: 4px; margin-left: 4px; background: #2a2f3a; color: var(--muted); }
   .more { width: 100%; margin-top: 10px; padding: 10px; background: #1d212a; border: 1px solid var(--line);
     color: var(--text); border-radius: 8px; font: inherit; cursor: pointer; }
+
+  /* ===== 수급 게이지 ===== */
+  #supply { padding: 0 16px 10px; }
+  .sp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; }
+  .sp-head b { font-size: 13px; }
+  .sp-head .meta { font-size: 11px; }
+  .sp-head .seg button { padding: 5px 9px; font-size: 12px; }
+  .sp-row { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; }
+  .sp-card { flex: 1 0 136px; max-width: 200px; scroll-snap-align: start; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 10px 6px; }
+  .sp-card.hl { border-color: #8b93a3; box-shadow: 0 0 0 1px #8b93a3 inset; }
+  .sp-card .nm { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sp-card .val { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.25; }
+  .sp-card .dl { font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .meter { position: relative; height: 6px; background: #262a33; border-radius: 3px; margin: 6px 0 4px; }
+  .meter i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+  .meter u { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #9aa1ad; }
+  .sp-card svg { display: block; width: 100%; height: 26px; }
+  .sp-legend { font-size: 11px; color: var(--faint); margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -117,6 +136,15 @@
     <button data-v="gl">상승=초록</button>
   </div>
 </div>
+<section id="supply" hidden>
+  <div class="sp-head">
+    <b>지역 수급 게이지</b>
+    <div class="seg" id="sp-kind"><button data-v="sale" class="on">매매</button><button data-v="jeonse">전세</button></div>
+    <span class="meta" id="sp-asof"></span>
+  </div>
+  <div class="sp-row" id="sp-row"></div>
+  <div class="sp-legend">한국부동산원 주간 수급동향 지수 · 100 = 균형, 100보다 크면 사려는(구하려는) 사람이 더 많음 · 선은 최근 52주</div>
+</section>
 <div class="crumb" id="crumb"></div>
 <div id="chart"></div>
 <div class="legend" id="legend"></div>
@@ -289,6 +317,8 @@ function render() {
     });
   document.onclick = (e) => { if (!e.target.closest('.tile')) tip.style.display = 'none'; };
 
+  drawSupply();
+
   // 경로 표시
   const crumb = document.getElementById('crumb');
   if (state.sgg) {
@@ -308,6 +338,73 @@ function render() {
     .sort((a, b) => (b.p ?? -99) - (a.p ?? -99));
   document.getElementById('tbl').innerHTML = `<tr><th>${state.sgg ? '동' : '지역'}</th><th>등락률</th><th>12개월 거래대금</th><th>거래건수</th><th>단지</th></tr>` +
     rows.map((r) => `<tr><td>${r.n}</td><td>${fmtPct(r.p)}</td><td>${fmtEok(r.v)}</td><td>${r.c.toLocaleString()}</td><td>${r.k}</td></tr>`).join('');
+}
+
+// ===== 수급 게이지 =====
+let SUPPLY = null;
+const SP = { kind: 'sale' };
+fetch('data/supply.json?' + Date.now()).then((r) => (r.ok ? r.json() : null)).then((d) => {
+  if (!d || (!d.sale && !d.jeonse)) return;
+  SUPPLY = d;
+  if (!d.sale) SP.kind = 'jeonse';
+  document.getElementById('supply').hidden = false;
+  const seg = document.getElementById('sp-kind');
+  seg.querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b.dataset.v === SP.kind); b.hidden = !d[b.dataset.v]; });
+  seg.onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    SP.kind = b.dataset.v; drawSupply();
+  };
+  drawSupply();
+}).catch(() => {});
+
+function spKey(series, name, parent) {
+  return Object.keys(series).find((k) => k.split('>').pop() === name && (!parent || k.startsWith(parent))) || null;
+}
+
+function drawSupply() {
+  if (!SUPPLY || !DATA) return;
+  const d = SUPPLY[SP.kind];
+  if (!d) return;
+  document.getElementById('sp-asof').textContent = `${d.asOf} 주 기준`;
+  const S = d.series;
+  const seoul = [['서울', null], ['도심권', '서울'], ['동북권', '서울'], ['서북권', '서울'], ['서남권', '서울'], ['동남권', '서울']];
+  const gg = [['경기', null], ['동부1권', '경기'], ['동부2권', '경기']];
+  const want = state.group === '서울' ? seoul : state.group === '경기 동부' ? gg : [['수도권', null], ...seoul, gg[0]];
+  const cards = want.map(([n, p]) => [n, spKey(S, n, p)]).filter(([, k]) => k);
+  const zone = state.sgg ? SUPPLY.zones[state.sgg] : null;
+  const up = upColor(), dn = dnColor();
+  document.getElementById('sp-row').innerHTML = cards.map(([n, k]) => {
+    const vals = S[k];
+    let i = vals.length - 1; while (i >= 0 && vals[i] == null) i--;
+    const v = vals[i], pv = i > 0 ? vals[i - 1] : null;
+    if (v == null) return '';
+    const dv = pv == null ? null : v - pv;
+    const pos = (x) => Math.max(0, Math.min(100, ((x - 40) / 120) * 100));
+    const a = pos(Math.min(v, 100)), b = pos(Math.max(v, 100));
+    const col = v >= 100 ? up : dn;
+    const pts = vals.map((y, j) => (y == null ? null : [j, y])).filter(Boolean);
+    const lo = Math.min(90, ...pts.map((p) => p[1])), hi = Math.max(110, ...pts.map((p) => p[1]));
+    const X = (j) => (j / Math.max(1, vals.length - 1)) * 130 + 1, Y = (y) => 24 - ((y - lo) / (hi - lo)) * 22;
+    const line = pts.map(([j, y], q) => `${q ? 'L' : 'M'}${X(j).toFixed(1)},${Y(y).toFixed(1)}`).join('');
+    const label = n === '동부1권' || n === '동부2권' ? `경기 ${n}` : n;
+    const hl = zone && (n === zone || (zone === '경기' && n === '경기'));
+    return `<div class="sp-card${hl ? ' hl' : ''}">
+      <div class="nm">${esc(label)}</div>
+      <div class="val" style="color:${col}">${v.toFixed(1)}</div>
+      <div class="meter"><i style="left:${a}%;width:${b - a}%;background:${col}"></i><u></u></div>
+      <div class="dl" style="color:${dv == null || Math.abs(dv) < 0.05 ? 'var(--muted)' : dv > 0 ? up : dn}">
+        ${dv == null ? '' : `전주 대비 ${dv > 0 ? '▲' : dv < 0 ? '▼' : ''}${Math.abs(dv).toFixed(1)}`}</div>
+      <svg viewBox="0 0 132 26" preserveAspectRatio="none" aria-label="${esc(label)} 최근 52주 추이">
+        <line x1="1" x2="131" y1="${Y(100).toFixed(1)}" y2="${Y(100).toFixed(1)}" stroke="#4a505c" stroke-dasharray="2 2"/>
+        <path d="${line}" fill="none" stroke="#c9ced6" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+      </svg></div>`;
+  }).join('');
+  const row = document.getElementById('sp-row'), h = row.querySelector('.sp-card.hl');
+  if (h) {
+    const l = h.offsetLeft - row.offsetLeft, r = l + h.offsetWidth;
+    if (l < row.scrollLeft || r > row.scrollLeft + row.clientWidth) row.scrollLeft = l - (row.clientWidth - h.offsetWidth) / 2;
+  } else row.scrollLeft = 0;
 }
 
 // ===== 체결창 =====

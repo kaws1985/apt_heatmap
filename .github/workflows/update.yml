@@ -32,6 +32,10 @@ jobs:
         env:
           MOLIT_KEY: ${{ secrets.MOLIT_KEY }}
         run: node scripts/fetch.mjs
+      - name: 한국부동산원 수급지수 수집
+        env:
+          RONE_KEY: ${{ secrets.RONE_KEY }}
+        run: node scripts/fetch_rone.mjs
       - name: 히트맵 데이터 가공
         run: node scripts/build.mjs
       - name: 데이터 저장

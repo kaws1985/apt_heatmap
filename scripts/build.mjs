@@ -138,4 +138,26 @@ for (const [sgg, g] of bySgg) {
   writeJSON(path.join(tradesDir, `${sgg}.json`), obj);
 }
 
+// 6) 수급 게이지: data/rone/*.json → site/data/supply.json (최근 52주)
+{
+  const roneDir = path.join(path.dirname(RAW_DIR), 'rone');
+  const supply = {};
+  for (const kind of Object.keys(cfg.rone || {})) {
+    const f = path.join(roneDir, `${kind}.json`);
+    if (!fs.existsSync(f)) continue;
+    const st = JSON.parse(fs.readFileSync(f, 'utf8'));
+    const weeks = Object.keys(st.desc).sort().slice(-52);
+    if (!weeks.length) continue;
+    supply[kind] = {
+      name: st.name,
+      asOf: st.desc[weeks[weeks.length - 1]],
+      weeks: weeks.map((w) => st.desc[w]),
+      series: Object.fromEntries(Object.entries(st.series).map(([full, m]) => [full, weeks.map((w) => m[w] ?? null)])),
+    };
+  }
+  const zones = Object.fromEntries(cfg.regions.map((r) => [r.code, r.zone]));
+  writeJSON(path.join(path.dirname(OUT_FILE), 'supply.json'), { zones, ...supply });
+  console.log(`supply.json: ${Object.keys(supply).join(', ') || '수급 데이터 없음'}`);
+}
+
 console.log(`heatmap.json 생성: 단지 ${out.length}개, 거래 ${trades.length}건, 기준일 ${asOf}`);
