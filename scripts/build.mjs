@@ -15,17 +15,19 @@ const cfg = loadConfig();
 const regionName = Object.fromEntries(cfg.regions.map((r) => [r.code, r.name]));
 const PYEONG = 3.305785;
 
-// 1) 원자료 읽기
+// 1) 원자료 읽기 (trades = 통계용, allTrades = 체결창 표시용: 해제 포함)
 const trades = [];
+const allTrades = [];
 for (const r of cfg.regions) {
   const dir = path.join(RAW_DIR, r.code);
   if (!fs.existsSync(dir)) continue;
   for (const f of fs.readdirSync(dir)) {
     if (!f.endsWith('.json')) continue;
     for (const t of JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))) {
-      if (t.cancel || !t.price || !t.area) continue;
+      if (!t.price || !t.area) continue;
       t.day = dayNum(t.y, t.m, t.d);
-      trades.push(t);
+      allTrades.push(t);
+      if (!t.cancel) trades.push(t);
     }
   }
 }
@@ -45,9 +47,10 @@ const W = {
 const inW = (t, w) => t.day >= w[0] && t.day <= w[1];
 
 // 3) 단지별 묶기
+const cxId = (t) => `${t.sgg}|${t.seq || t.umd + '|' + t.apt}`;
 const complexes = new Map();
 for (const t of trades) {
-  const id = `${t.sgg}|${t.seq || t.umd + '|' + t.apt}`;
+  const id = cxId(t);
   let c = complexes.get(id);
   if (!c) {
     c = { id, n: t.apt, sgg: t.sgg, umd: t.umd, by: t.by, list: [] };
@@ -113,4 +116,26 @@ writeJSON(OUT_FILE, {
   regions: cfg.regions.filter((r) => out.some((o) => o.sgg === r.code)),
   complexes: out,
 });
+// 5) 체결창용: 구별 파일 site/data/trades/{시군구코드}.json
+//    { 단지id: [[YYYYMMDD, 가격(만원), 전용면적×10, 층, 플래그(1=직거래,2=해제)], ...최신순] }
+const bySgg = new Map();
+for (const t of allTrades) {
+  const g = bySgg.get(t.sgg) || new Map();
+  const id = cxId(t);
+  if (!g.has(id)) g.set(id, []);
+  g.get(id).push(t);
+  bySgg.set(t.sgg, g);
+}
+const tradesDir = path.join(path.dirname(OUT_FILE), 'trades');
+fs.rmSync(tradesDir, { recursive: true, force: true });
+for (const [sgg, g] of bySgg) {
+  const obj = {};
+  for (const [id, list] of g) {
+    list.sort((a, b) => b.day - a.day || b.price - a.price);
+    obj[id] = list.map((t) => [t.y * 10000 + t.m * 100 + t.d, t.price, Math.round(t.area * 10), t.floor,
+      (t.direct ? 1 : 0) | (t.cancel ? 2 : 0)]);
+  }
+  writeJSON(path.join(tradesDir, `${sgg}.json`), obj);
+}
+
 console.log(`heatmap.json 생성: 단지 ${out.length}개, 거래 ${trades.length}건, 기준일 ${asOf}`);

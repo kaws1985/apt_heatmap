@@ -51,6 +51,48 @@
   details table { border-collapse: collapse; width: 100%; margin-top: 8px; }
   details td, details th { border-bottom: 1px solid var(--line); padding: 5px 6px; text-align: right; }
   details td:first-child, details th:first-child { text-align: left; }
+
+  /* ===== 체결창 패널 ===== */
+  #ov { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; z-index: 20; }
+  #panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 100vw); background: var(--panel);
+    border-left: 1px solid var(--line); z-index: 21; transform: translateX(100%); transition: transform .2s ease;
+    display: flex; flex-direction: column; }
+  #panel.open { transform: none; }
+  @media (max-width: 700px) {
+    #panel { top: auto; left: 0; width: 100vw; height: 86vh; border-left: 0; border-top: 1px solid var(--line);
+      border-radius: 14px 14px 0 0; transform: translateY(100%); }
+  }
+  @media (prefers-reduced-motion: reduce) { #panel { transition: none; } }
+  .p-head { padding: 14px 16px 10px; border-bottom: 1px solid var(--line); position: relative; }
+  .p-head h2 { margin: 0 34px 2px 0; font-size: 18px; letter-spacing: -0.3px; }
+  .p-close { position: absolute; top: 8px; right: 8px; width: 40px; height: 40px; border: 0; background: none;
+    color: var(--muted); font-size: 22px; cursor: pointer; border-radius: 8px; }
+  .p-close:hover { background: #262a33; color: var(--text); }
+  .p-body { overflow-y: auto; padding: 12px 16px 28px; flex: 1; }
+  .stats { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin-bottom: 12px; }
+  .stat { background: #1d212a; border-radius: 8px; padding: 8px 10px; }
+  .stat .k { color: var(--muted); font-size: 11px; }
+  .stat .v { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stat .s { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 8px; }
+  .chips button { flex: none; background: #1d212a; border: 1px solid var(--line); color: var(--muted); font: inherit;
+    font-size: 12px; padding: 6px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+  .chips button.on { color: var(--text); border-color: #59606e; background: #2a2f3a; font-weight: 600; }
+  #pchart { position: relative; height: 200px; margin: 4px 0 6px; }
+  #pchart svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ax { fill: var(--faint); font-size: 10px; }
+  .p-note { font-size: 11px; color: var(--faint); margin-bottom: 10px; }
+  .tape { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .tape th { color: var(--muted); font-weight: 500; font-size: 11px; text-align: right; padding: 6px 4px;
+    border-bottom: 1px solid var(--line); position: sticky; top: -12px; background: var(--panel); }
+  .tape td { text-align: right; padding: 7px 4px; border-bottom: 1px solid #20242c; white-space: nowrap; }
+  .tape th:first-child, .tape td:first-child { text-align: left; }
+  .tape .px { font-weight: 600; }
+  .tape tr.cx td { color: var(--faint); }
+  .tape tr.cx .px { text-decoration: line-through; }
+  .tag { font-size: 10px; padding: 1px 5px; border-radius: 4px; margin-left: 4px; background: #2a2f3a; color: var(--muted); }
+  .more { width: 100%; margin-top: 10px; padding: 10px; background: #1d212a; border: 1px solid var(--line);
+    color: var(--text); border-radius: 8px; font: inherit; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -93,6 +135,23 @@
 
 <div id="tip"></div>
 
+<div id="ov"></div>
+<aside id="panel" aria-label="체결창">
+  <div class="p-head">
+    <h2 id="p-name"></h2>
+    <div class="meta" id="p-sub"></div>
+    <button class="p-close" id="p-close" aria-label="닫기">×</button>
+  </div>
+  <div class="p-body">
+    <div class="stats" id="p-stats"></div>
+    <div class="chips" id="p-chips"></div>
+    <div id="pchart"></div>
+    <div class="p-note">● 중개거래 ○ 직거래 × 해제 · 선은 월별 중앙값(중개거래 기준)</div>
+    <table class="tape" id="p-tape"></table>
+  </div>
+</aside>
+
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
 <script>
 // ===== 여기만 바꾸면 됩니다 =====
@@ -130,6 +189,7 @@ function bindSeg(id, key) {
     state[key] = b.dataset.v;
     if (key === 'group') state.sgg = null;
     render();
+    drawPanel();
   });
 }
 
@@ -142,7 +202,7 @@ fetch('data/heatmap.json?' + Date.now()).then((r) => r.json()).then((d) => {
     .map((g, i) => `<button data-v="${g}" class="${i === 0 ? 'on' : ''}">${g}</button>`).join('');
   ['f-group:group', 'f-period:period', 'f-size:size', 'f-color:color'].forEach((s) => bindSeg(...s.split(':')));
   render();
-  let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(render, 150); });
+  let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { render(); drawPanel(); }, 150); });
 });
 
 function weighted(list) {
@@ -209,7 +269,7 @@ function render() {
   const tip = document.getElementById('tip');
   const show = (e, d) => {
     const c = d.data, rg = DATA.regions.find((r) => r.code === c.sgg);
-    tip.innerHTML = `<b>${c.n}</b><div class="k">${rg.name} ${c.umd}${c.by ? ' · ' + c.by + '년' : ''}</div>
+    tip.innerHTML = `<b>${esc(c.n)}</b><div class="k">${esc(rg.name)} ${esc(c.umd)}${c.by ? ' · ' + c.by + '년' : ''}</div>
       <div class="row"><span class="k">3개월 전 대비</span><span>${fmtPct(c.ch3)}</span></div>
       <div class="row"><span class="k">1년 전 대비</span><span>${fmtPct(c.ch1)}</span></div>
       <div class="row"><span class="k">최근 거래</span><span>${fmtEok(c.lp)} · ${c.la}㎡</span></div>
@@ -225,7 +285,7 @@ function render() {
   tiles.on('mousemove', show).on('mouseleave', () => (tip.style.display = 'none'))
     .on('click', (e, d) => {
       if (!state.sgg) { state.sgg = d.data.sgg; tip.style.display = 'none'; render(); }
-      else show(e, d);
+      else openPanel(d.data);
     });
   document.onclick = (e) => { if (!e.target.closest('.tile')) tip.style.display = 'none'; };
 
@@ -233,7 +293,7 @@ function render() {
   const crumb = document.getElementById('crumb');
   if (state.sgg) {
     const nm = DATA.regions.find((r) => r.code === state.sgg).name;
-    crumb.innerHTML = `<a id="back">${state.group}</a> › ${nm} <span style="color:var(--faint)">(단지를 누르면 상세)</span>`;
+    crumb.innerHTML = `<a id="back">${state.group}</a> › ${nm} <span style="color:var(--faint)">(단지를 누르면 체결창)</span>`;
     document.getElementById('back').onclick = () => { state.sgg = null; render(); };
   } else crumb.innerHTML = `<span style="color:var(--faint)">지역 제목이나 단지를 누르면 확대됩니다</span>`;
 
@@ -248,6 +308,155 @@ function render() {
     .sort((a, b) => (b.p ?? -99) - (a.p ?? -99));
   document.getElementById('tbl').innerHTML = `<tr><th>${state.sgg ? '동' : '지역'}</th><th>등락률</th><th>12개월 거래대금</th><th>거래건수</th><th>단지</th></tr>` +
     rows.map((r) => `<tr><td>${r.n}</td><td>${fmtPct(r.p)}</td><td>${fmtEok(r.v)}</td><td>${r.c.toLocaleString()}</td><td>${r.k}</td></tr>`).join('');
+}
+
+// ===== 체결창 =====
+const TRADES = {};             // 시군구코드 → { 단지id: [[ymd, 가격, 면적×10, 층, 플래그]] }
+const P = { cx: null, rows: [], area: null, limit: 60 };
+const ymdStr = (n) => `${String(n).slice(0, 4)}.${String(n).slice(4, 6)}.${String(n).slice(6, 8)}`;
+const ymdDate = (n) => new Date(Math.floor(n / 10000), Math.floor(n / 100) % 100 - 1, n % 100);
+const fmtFull = (man) => {
+  const e = Math.floor(man / 10000), r = man % 10000;
+  return e ? `${e}억${r ? ' ' + r.toLocaleString() : ''}` : `${r.toLocaleString()}만`;
+};
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const upColor = () => (state.color === 'kr' ? '#ff5a64' : '#33c27a');
+const dnColor = () => (state.color === 'kr' ? '#5b9bff' : '#ff5a64');
+
+async function openPanel(c) {
+  const rg = DATA.regions.find((r) => r.code === c.sgg);
+  document.getElementById('p-name').textContent = c.n;
+  document.getElementById('p-sub').textContent = `${rg.name} ${c.umd}${c.by ? ' · ' + c.by + '년 준공' : ''}`;
+  document.getElementById('p-stats').innerHTML = '';
+  document.getElementById('p-chips').innerHTML = '';
+  document.getElementById('pchart').innerHTML = '';
+  document.getElementById('p-tape').innerHTML = '<tr><td style="color:var(--muted)">체결 내역 불러오는 중…</td></tr>';
+  document.getElementById('ov').style.display = 'block';
+  document.getElementById('panel').classList.add('open');
+  document.getElementById('tip').style.display = 'none';
+  try {
+    if (!TRADES[c.sgg]) TRADES[c.sgg] = await fetch(`data/trades/${c.sgg}.json?${DATA.asOf}`).then((r) => r.json());
+  } catch (e) {
+    document.getElementById('p-tape').innerHTML = '<tr><td>체결 내역을 불러오지 못했습니다.</td></tr>';
+    return;
+  }
+  P.cx = c;
+  P.rows = (TRADES[c.sgg][c.id] || []).map(([ymd, price, a10, floor, f]) =>
+    ({ ymd, price, area: a10 / 10, ak: Math.round(a10 / 10), floor, direct: !!(f & 1), cancel: !!(f & 2) }));
+  // 평형 그룹: 거래 많은 순
+  const cnt = d3.rollups(P.rows.filter((r) => !r.cancel), (v) => v.length, (r) => r.ak).sort((a, b) => b[1] - a[1]);
+  P.groups = cnt;
+  P.area = cnt.length ? cnt[0][0] : null;
+  P.limit = 60;
+  drawPanel();
+}
+
+function closePanel() {
+  document.getElementById('panel').classList.remove('open');
+  document.getElementById('ov').style.display = 'none';
+  P.cx = null;
+}
+document.getElementById('p-close').onclick = closePanel;
+document.getElementById('ov').onclick = closePanel;
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanel(); });
+
+function drawPanel() {
+  if (!P.cx) return;
+  const rows = P.rows.filter((r) => P.area == null || r.ak === P.area);
+  const valid = rows.filter((r) => !r.cancel);
+  const brokered = valid.filter((r) => !r.direct);
+
+  // 칩
+  document.getElementById('p-chips').innerHTML =
+    `<button data-a="" class="${P.area == null ? 'on' : ''}">전체 ${P.rows.filter((r) => !r.cancel).length}건</button>` +
+    P.groups.map(([a, n]) => `<button data-a="${a}" class="${a === P.area ? 'on' : ''}">${a}㎡ · ${n}건</button>`).join('');
+  document.getElementById('p-chips').onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    P.area = b.dataset.a === '' ? null : Number(b.dataset.a); P.limit = 60; drawPanel();
+  };
+
+  // 요약 숫자
+  const last = valid[0];
+  const hi = valid.reduce((m, r) => (r.price > (m?.price || 0) ? r : m), null);
+  const nowDay = ymdDate(Number(DATA.asOf.replace(/-/g, '')));
+  const n90 = valid.filter((r) => (nowDay - ymdDate(r.ymd)) / 864e5 <= 90).length;
+  const offHi = last && hi ? (last.price / hi.price - 1) * 100 : null;
+  const pct = P.area == null ? null : P.cx[state.period];
+  document.getElementById('p-stats').innerHTML = `
+    <div class="stat"><div class="k">최근 체결가</div><div class="v">${last ? fmtFull(last.price) : '–'}</div>
+      <div class="s">${last ? ymdStr(last.ymd) + ' · ' + last.floor + '층' + (P.area == null ? ' · ' + last.area + '㎡' : '') : ''}</div></div>
+    <div class="stat"><div class="k">24개월 최고가</div><div class="v">${hi ? fmtFull(hi.price) : '–'}</div>
+      <div class="s">${hi ? ymdStr(hi.ymd) + ' · ' + hi.floor + '층' : ''}</div></div>
+    <div class="stat"><div class="k">최고가 대비</div><div class="v" style="color:${offHi == null ? 'inherit' : offHi < -0.05 ? dnColor() : 'var(--text)'}">${offHi == null ? '–' : fmtPct(offHi)}</div>
+      <div class="s">최근 체결가 기준</div></div>
+    <div class="stat"><div class="k">최근 90일 거래</div><div class="v">${n90}건</div>
+      <div class="s">단지 등락률 ${fmtPct(P.cx[state.period])} (${state.period === 'ch3' ? '3개월' : '1년'})</div></div>`;
+
+  drawPriceChart(rows);
+
+  // 체결 내역: 같은 면적 직전 중개거래 대비 등락
+  const prevBy = {};
+  const chg = new Map();
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (r.cancel || r.direct) continue;
+    const p = prevBy[r.ak];
+    if (p) chg.set(r, (r.price / p - 1) * 100);
+    prevBy[r.ak] = r.price;
+  }
+  const shown = rows.slice(0, P.limit);
+  document.getElementById('p-tape').innerHTML =
+    `<thead><tr><th>계약일</th><th>체결가</th><th>면적</th><th>층</th><th>직전 대비</th></tr></thead><tbody>` +
+    shown.map((r) => {
+      const c = chg.get(r);
+      const col = c == null || Math.abs(c) < 0.05 ? 'var(--muted)' : c > 0 ? upColor() : dnColor();
+      const tags = (r.direct ? '<span class="tag">직거래</span>' : '') + (r.cancel ? '<span class="tag">해제</span>' : '');
+      return `<tr class="${r.cancel ? 'cx' : ''}"><td>${ymdStr(r.ymd)}</td>
+        <td><span class="px">${fmtFull(r.price)}</span>${tags}</td><td>${r.area}㎡</td><td>${r.floor}</td>
+        <td style="color:${col}">${c == null ? '–' : (c > 0 ? '▲' : c < 0 ? '▼' : '') + Math.abs(c).toFixed(1) + '%'}</td></tr>`;
+    }).join('') + '</tbody>' +
+    (rows.length > P.limit ? `<tfoot><tr><td colspan="5"><button class="more" id="p-more">더 보기 (${rows.length - P.limit}건 남음)</button></td></tr></tfoot>` : '');
+  const more = document.getElementById('p-more');
+  if (more) more.onclick = () => { P.limit += 100; drawPanel(); };
+}
+
+function drawPriceChart(rows) {
+  const box = document.getElementById('pchart');
+  const W = box.clientWidth, H = box.clientHeight;
+  box.innerHTML = '';
+  if (!rows.length || !W) return;
+  const svg = d3.select(box).append('svg');
+  const m = { l: 40, r: 8, t: 8, b: 20 };
+  const x = d3.scaleTime().domain(d3.extent(rows, (r) => ymdDate(r.ymd))).range([m.l + 6, W - m.r - 6]);
+  const y = d3.scaleLinear().domain(d3.extent(rows, (r) => r.price)).nice(4).range([H - m.b, m.t]);
+  const gy = y.ticks(4);
+  svg.append('g').selectAll('line').data(gy).join('line').attr('x1', m.l).attr('x2', W - m.r)
+    .attr('y1', y).attr('y2', y).attr('stroke', '#262a33');
+  svg.append('g').selectAll('text').data(gy).join('text').attr('class', 'ax').attr('x', m.l - 5).attr('y', (v) => y(v) + 3)
+    .attr('text-anchor', 'end').text((v) => (v >= 10000 ? (v / 10000).toFixed(v % 10000 ? 1 : 0) + '억' : v / 1000 + '천'));
+  svg.append('g').selectAll('text').data(x.ticks(W < 380 ? 3 : 5)).join('text').attr('class', 'ax').attr('y', H - 5)
+    .attr('x', x).attr('text-anchor', (v) => (x(v) > W - 24 ? 'end' : x(v) < m.l + 16 ? 'start' : 'middle'))
+    .text(d3.timeFormat('%y.%m'));
+  // 월별 중앙값 선 (중개거래)
+  const monthly = d3.rollups(rows.filter((r) => !r.cancel && !r.direct), (v) => d3.median(v, (r) => r.price),
+    (r) => Math.floor(r.ymd / 100)).sort((a, b) => a[0] - b[0]);
+  svg.append('path').datum(monthly).attr('fill', 'none').attr('stroke', '#c9ced6').attr('stroke-width', 2)
+    .attr('stroke-linejoin', 'round')
+    .attr('d', d3.line().x(([ym]) => x(new Date(Math.floor(ym / 100), ym % 100 - 1, 15))).y(([, v]) => y(v)));
+  const pts = svg.append('g');
+  for (const r of rows) {
+    const cx = x(ymdDate(r.ymd)), cy = y(r.price);
+    const t = `${ymdStr(r.ymd)} ${fmtFull(r.price)} · ${r.area}㎡ ${r.floor}층${r.direct ? ' · 직거래' : ''}${r.cancel ? ' · 해제' : ''}`;
+    if (r.cancel) {
+      const g = pts.append('g'); g.append('title').text(t);
+      g.append('path').attr('d', `M${cx - 3},${cy - 3}L${cx + 3},${cy + 3}M${cx - 3},${cy + 3}L${cx + 3},${cy - 3}`)
+        .attr('stroke', '#6b7280').attr('stroke-width', 1.5);
+    } else {
+      pts.append('circle').attr('cx', cx).attr('cy', cy).attr('r', 3.5)
+        .attr('fill', r.direct ? 'none' : '#8fb3ff').attr('stroke', r.direct ? '#8fb3ff' : 'var(--panel)')
+        .attr('stroke-width', r.direct ? 1.2 : 1).append('title').text(t);
+    }
+  }
 }
 </script>
 </body>
